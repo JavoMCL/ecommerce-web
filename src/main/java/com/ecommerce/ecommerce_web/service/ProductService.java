@@ -5,6 +5,7 @@ import com.ecommerce.ecommerce_web.model.Category;
 import com.ecommerce.ecommerce_web.model.Product;
 import com.ecommerce.ecommerce_web.repository.CategoryRepository;
 import com.ecommerce.ecommerce_web.repository.ProductRepository;
+import com.ecommerce.ecommerce_web.exception.ResourceNotFoundException;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -103,7 +104,7 @@ public class ProductService implements IProductService {
     public ProductDTO updateProductDTO(Long id, ProductDTO dto, MultipartFile imagen) throws IOException {
 
         Product existing = repo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Product not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
 
         existing.setName(dto.getName());
         existing.setDescription(dto.getDescription());
@@ -113,7 +114,7 @@ public class ProductService implements IProductService {
 
         if (dto.getCategoryId() != null) {
             Category category = categoryRepository.findById(dto.getCategoryId())
-                    .orElseThrow(() -> new RuntimeException("Category not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Category not found"));
             existing.setCategory(category);
         }
 
@@ -164,7 +165,7 @@ public class ProductService implements IProductService {
 
         if (dto.getCategoryId() != null) {
             Category category = categoryRepository.findById(dto.getCategoryId())
-                    .orElseThrow(() -> new RuntimeException("Category not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Category not found"));
             product.setCategory(category);
         }
 

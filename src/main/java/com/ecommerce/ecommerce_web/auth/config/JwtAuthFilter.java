@@ -5,6 +5,9 @@ import com.ecommerce.ecommerce_web.auth.repository.TokenRepository;
 import com.ecommerce.ecommerce_web.auth.service.JwtService;
 import com.ecommerce.ecommerce_web.auth.user.User;
 import com.ecommerce.ecommerce_web.auth.user.UserRepository;
+import com.ecommerce.ecommerce_web.dto.ApiError;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -12,6 +15,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -31,6 +36,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private final UserDetailsService userDetailsService;
     private final TokenRepository tokenRepository;
     private final UserRepository userRepository;
+    private final ObjectMapper objectMapper;
 
     @Override
     protected void doFilterInternal(
@@ -38,7 +44,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             @NonNull HttpServletResponse response,
             @NonNull FilterChain filterChain
             ) throws ServletException, IOException {
-        if (request.getServletPath().contains("/auth/")) {
+        if (request.getServletPath().equals("/auth") || request.getServletPath().startsWith("/auth/")) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -48,7 +54,13 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             return;
         }
         final String jwtToken = authHeader.substring(7);
-        final String userEmail = jwtService.extractUsername(jwtToken);
+        final String userEmail;
+        try {
+            userEmail = jwtService.extractUsername(jwtToken);
+        } catch (JwtException | IllegalArgumentException exception) {
+            writeUnauthorized(request, response);
+            return;
+        }
         if (userEmail == null || SecurityContextHolder.getContext().getAuthentication() != null) {
             filterChain.doFilter(request, response);
             return;
@@ -66,7 +78,13 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             return;
         }
 
-        final boolean isTokenValid = jwtService.isTokenValid(jwtToken, user.get());
+        final boolean isTokenValid;
+        try {
+            isTokenValid = jwtService.isTokenValid(jwtToken, user.get());
+        } catch (JwtException | IllegalArgumentException exception) {
+            writeUnauthorized(request, response);
+            return;
+        }
         if(!isTokenValid){
             filterChain.doFilter(request, response);
             return;
@@ -82,5 +100,16 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
+    private void writeUnauthorized(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        response.setStatus(HttpStatus.UNAUTHORIZED.value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+        objectMapper.writeValue(response.getOutputStream(), new ApiError(
+                HttpStatus.UNAUTHORIZED.value(),
+                HttpStatus.UNAUTHORIZED.getReasonPhrase(),
+                "Invalid or expired bearer token",
+                request.getRequestURI()
+        ));
+    }
 
 }

@@ -5,7 +5,9 @@ import com.ecommerce.ecommerce_web.service.CategoryService;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import com.ecommerce.ecommerce_web.exception.InvalidInputException;
+import com.ecommerce.ecommerce_web.exception.ResourceNotFoundException;
 
 import java.util.List;
 
@@ -27,63 +29,50 @@ public class CategoryController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<?> getCategoryById(@PathVariable Long id) {
+    public ResponseEntity<CategoryDTO> getCategoryById(@PathVariable Long id) {
         CategoryDTO category = categoryService.getCategoryById(id);
         if (category == null) {
-            return ResponseEntity.notFound().build();
+            throw new ResourceNotFoundException("Category not found");
         }
         return ResponseEntity.ok(category);
     }
 
     @PostMapping
-    public ResponseEntity<?> createCategory(@RequestBody CategoryDTO categoryDTO) {
-        try {
-            if (categoryDTO.getName() == null || categoryDTO.getName().trim().isEmpty()) {
-                return ResponseEntity.badRequest().body("Category name cannot be empty");
-            }
-            CategoryDTO createdCategory = categoryService.addCategoryDTO(categoryDTO);
-            return ResponseEntity.status(HttpStatus.CREATED).body(createdCategory);
-        } catch (DataIntegrityViolationException ex) {
-            // Unique constraint on name
-            return ResponseEntity.status(HttpStatus.CONFLICT).body("Category already exists");
-        } catch (Exception ex) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Could not create category");
-        }
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<CategoryDTO> createCategory(@RequestBody CategoryDTO categoryDTO) {
+        validateCategoryName(categoryDTO);
+        CategoryDTO createdCategory = categoryService.addCategoryDTO(categoryDTO);
+        return ResponseEntity.status(HttpStatus.CREATED).body(createdCategory);
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<?> updateCategory(@PathVariable Long id, @RequestBody CategoryDTO categoryDTO) {
-        try {
-            if (categoryDTO.getName() == null || categoryDTO.getName().trim().isEmpty()) {
-                return ResponseEntity.badRequest().body("Category name cannot be empty");
-            }
-            CategoryDTO existingCategory = categoryService.getCategoryById(id);
-            if (existingCategory == null) {
-                return ResponseEntity.notFound().build();
-            }
-            CategoryDTO updatedCategory = categoryService.updateCategoryDTO(id, categoryDTO);
-            return ResponseEntity.ok(updatedCategory);
-        } catch (DataIntegrityViolationException ex) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body("Category already exists");
-        } catch (Exception ex) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Could not update category");
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<CategoryDTO> updateCategory(@PathVariable Long id, @RequestBody CategoryDTO categoryDTO) {
+        validateCategoryName(categoryDTO);
+        if (categoryService.getCategoryById(id) == null) {
+            throw new ResourceNotFoundException("Category not found");
         }
+        CategoryDTO updatedCategory = categoryService.updateCategoryDTO(id, categoryDTO);
+        return ResponseEntity.ok(updatedCategory);
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> deleteCategory(@PathVariable (value = "id") Long categoryId) {
-        try {
-            CategoryDTO existingCategory = categoryService.getCategoryById(categoryId);
-            if (existingCategory == null) {
-                return ResponseEntity.notFound().build();
-            }
-            categoryService.deleteCategory(categoryService.convertToEntity(existingCategory));
-            return ResponseEntity.ok().build();
-        } catch (Exception ex) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Could not delete category");
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Void> deleteCategory(@PathVariable(value = "id") Long categoryId) {
+        CategoryDTO existingCategory = categoryService.getCategoryById(categoryId);
+        if (existingCategory == null) {
+            throw new ResourceNotFoundException("Category not found");
         }
+        categoryService.deleteCategory(categoryService.convertToEntity(existingCategory));
+        return ResponseEntity.noContent().build();
+    }
+
+    private void validateCategoryName(CategoryDTO categoryDTO) {
+        if (categoryDTO.getName() == null || categoryDTO.getName().trim().isEmpty()) {
+            throw new InvalidInputException("Category name cannot be empty");
+        }
+        categoryDTO.setName(categoryDTO.getName().trim());
     }
 }
-
 
 

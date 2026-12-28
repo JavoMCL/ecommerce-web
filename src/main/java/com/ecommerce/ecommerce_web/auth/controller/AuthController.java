@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import jakarta.validation.Valid;
 
 @RequestMapping("/auth")
 @RestController
@@ -18,13 +19,13 @@ public class AuthController {
     private final AuthService service;
 
     @PostMapping("/register")
-    public ResponseEntity<TokenResponse> register(@RequestBody final RegisterRequest request) {
+    public ResponseEntity<TokenResponse> register(@Valid @RequestBody final RegisterRequest request) {
         final TokenResponse token = service.register(request);
         return ResponseEntity.ok(token);
     }
 
     @PostMapping("/login")
-    public ResponseEntity<TokenResponse> authenticate(@RequestBody final LoginRequest request){
+    public ResponseEntity<TokenResponse> authenticate(@Valid @RequestBody final LoginRequest request){
         final TokenResponse token = service.login(request);
         return ResponseEntity.ok(token);
     }

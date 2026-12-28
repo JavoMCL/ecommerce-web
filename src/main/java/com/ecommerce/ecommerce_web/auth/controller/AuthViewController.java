@@ -1,98 +1,53 @@
 package com.ecommerce.ecommerce_web.auth.controller;
 
-import com.ecommerce.ecommerce_web.auth.user.User;
-import com.ecommerce.ecommerce_web.auth.user.UserRepository;
-import com.ecommerce.ecommerce_web.auth.user.Role;
+import com.ecommerce.ecommerce_web.auth.service.AuthService;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import java.util.regex.Pattern;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.validation.annotation.Validated;
+import jakarta.validation.Valid;
 
-@Controller
+@RestController
 @RequiredArgsConstructor
-@Slf4j
+@Validated
 public class AuthViewController {
 
-    private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
+    private final AuthService authService;
+    private final com.ecommerce.ecommerce_web.auth.user.UserRepository userRepository;
 
     @GetMapping("/login")
-    public String loginView() {
-        return "login";
+    public AuthRouteResponse loginView() {
+        return new AuthRouteResponse("login", "Submit credentials to /auth/login");
     }
 
     @GetMapping("/register")
-    public String registerView() {
-        return "register";
+    public AuthRouteResponse registerView() {
+        return new AuthRouteResponse("register", "Submit JSON to /register or /auth/register");
     }
 
     @GetMapping("/check-email")
     public ResponseEntity<Boolean> checkEmailExists(@RequestParam String email) {
-        email = email != null ? email.trim() : "";
-        boolean exists = userRepository.findByEmail(email).isPresent();
+        boolean exists = userRepository.findByEmail(email.trim()).isPresent();
         return ResponseEntity.ok(exists);
     }
 
     @PostMapping("/register")
-    public String register(
-            @RequestParam("name") String name,
-            @RequestParam("email") String email,
-            @RequestParam("password") String password,
-            @RequestParam("passwordConfirm") String passwordConfirm
-    ) {
-        // Trim whitespace
-        name = name != null ? name.trim() : "";
-        email = email != null ? email.trim() : "";
-        password = password != null ? password.trim() : "";
-        passwordConfirm = passwordConfirm != null ? passwordConfirm.trim() : "";
-
-        log.info("Registration attempt for email: {}", email);
-
-        // Validate password length
-        if (password.length() < 8) {
-            log.warn("Password too short: {} characters", password.length());
-            return "redirect:/register?error=length";
+    public ResponseEntity<TokenResponse> register(@Valid @RequestBody LegacyRegisterRequest request) {
+        if (request.passwordConfirm() != null && !request.password().equals(request.passwordConfirm())) {
+            throw new com.ecommerce.ecommerce_web.exception.InvalidInputException("Passwords do not match");
         }
-
-        // Validate email format
-        String emailRegex = "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$";
-        Pattern pattern = Pattern.compile(emailRegex);
-        if (!pattern.matcher(email).matches()) {
-            log.warn("Invalid email format: {}", email);
-            return "redirect:/register?error=email";
-        }
-
-        if (!password.equals(passwordConfirm)) {
-            log.warn("Passwords do not match for email: {}", email);
-            return "redirect:/register?error=password";
-        }
-
-        log.info("All validations passed for email: {}", email);
-
-        final User user = User.builder()
-                .name(name)
-                .email(email)
-                .password(passwordEncoder.encode(password))
-                .role(Role.USER)
-                .build();
-        try {
-            userRepository.save(user);
-            log.info("User successfully registered: {}", email);
-            return "redirect:/login?registered";
-        } catch (DataIntegrityViolationException ex) {
-            // Usually indicates unique constraint violation (email already exists)
-            log.warn("Registration failed - duplicate email: {}", email, ex);
-            return "redirect:/register?error=exists";
-        } catch (Exception ex) {
-            log.error("Unexpected error during registration for {}", email, ex);
-            return "redirect:/register?error=server";
-        }
+        RegisterRequest registration = new RegisterRequest(
+                request.name().trim(),
+                request.email().trim(),
+                request.password()
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(registration));
     }
-}
 
+    public record AuthRouteResponse(String route, String message) {}
+}

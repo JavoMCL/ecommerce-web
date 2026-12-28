@@ -1,27 +1,28 @@
 package com.ecommerce.ecommerce_web.controller;
 
-import com.ecommerce.ecommerce_web.repository.CartRepository;
-import com.ecommerce.ecommerce_web.repository.ProductRepository;
 import com.ecommerce.ecommerce_web.auth.user.User;
 import com.ecommerce.ecommerce_web.auth.user.UserRepository;
+import com.ecommerce.ecommerce_web.dto.CartItemDTO;
+import com.ecommerce.ecommerce_web.dto.CartResponse;
+import com.ecommerce.ecommerce_web.exception.InvalidInputException;
+import com.ecommerce.ecommerce_web.exception.ResourceNotFoundException;
+import com.ecommerce.ecommerce_web.exception.UnauthorizedException;
 import com.ecommerce.ecommerce_web.model.CartItem;
 import com.ecommerce.ecommerce_web.model.Product;
+import com.ecommerce.ecommerce_web.repository.CartRepository;
+import com.ecommerce.ecommerce_web.repository.ProductRepository;
 import org.springframework.security.core.Authentication;
-import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-
+import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
-import java.util.Optional;
 
-@Controller
+@RestController
 @RequestMapping("/cart")
 public class CartController {
-
     private final CartRepository cartRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
@@ -34,97 +35,109 @@ public class CartController {
         this.userRepository = userRepository;
     }
 
-    private User getAuthenticatedUser(Authentication authentication) {
-        if (authentication == null || !authentication.isAuthenticated()) {
-            return null;
-        }
-        return userRepository.findByEmail(authentication.getName()).orElse(null);
-    }
-
     @PostMapping("/add/{id}")
-    public String addToCart(@PathVariable("id") Long productId,
-                            @RequestParam(defaultValue = "1") int quantity,
-                            Authentication authentication) {
-
+    public CartResponse addToCart(@PathVariable("id") Long productId,
+                                  @RequestParam(defaultValue = "1") int quantity,
+                                  Authentication authentication) {
+        validateQuantity(quantity);
         User user = getAuthenticatedUser(authentication);
-        if (user == null) {
-            return "redirect:/login";
-        }
+        Product product = productRepository.findById(productId)
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
 
-        Optional<Product> productOpt = productRepository.findById(productId);
-        if (productOpt.isPresent()) {
-            Product product = productOpt.get();
-
-            List<CartItem> items = cartRepository.findByUser(user);
-            Optional<CartItem> existingItem = items.stream()
-                    .filter(item -> item.getProduct() != null && item.getProduct().getId().equals(productId))
-                    .findFirst();
-
-            if (existingItem.isPresent()) {
-                CartItem item = existingItem.get();
-                item.setAmount(item.getAmount() + quantity);
-                cartRepository.save(item);
-            } else {
-                CartItem newItem = new CartItem(user, product, quantity);
-                cartRepository.save(newItem);
+        List<CartItem> items = cartRepository.findByUser(user);
+        CartItem existingItem = items.stream()
+                .filter(item -> item.getProduct() != null && item.getProduct().getId().equals(productId))
+                .findFirst()
+                .orElse(null);
+        if (existingItem != null) {
+            long newQuantity = (long) existingItem.getAmount() + quantity;
+            if (newQuantity > Integer.MAX_VALUE) {
+                throw new InvalidInputException("Quantity is too large");
             }
+            existingItem.setAmount((int) newQuantity);
+            cartRepository.save(existingItem);
+        } else {
+            cartRepository.save(new CartItem(user, product, quantity));
         }
-
-        return "redirect:/cart/view";
+        return toResponse(cartRepository.findByUser(user));
     }
 
     @GetMapping("/view")
-    public String viewCart(Authentication authentication, Model model) {
-        User user = getAuthenticatedUser(authentication);
-        if (user == null) {
-            return "redirect:/login";
-        }
-
-        List<CartItem> items = cartRepository.findByUser(user);
-        model.addAttribute("items", items);
-        return "cart";
+    public CartResponse viewCart(Authentication authentication) {
+        return toResponse(cartRepository.findByUser(getAuthenticatedUser(authentication)));
     }
 
     @PostMapping("/remove")
-    public String removeFromCart(@RequestParam Long itemId, Authentication authentication) {
+    public CartResponse removeFromCart(@RequestParam Long itemId, Authentication authentication) {
         User user = getAuthenticatedUser(authentication);
-        if (user == null) {
-            return "redirect:/login";
-        }
-
-        cartRepository.findById(itemId)
-                .filter(item -> item.getUser() != null && item.getUser().getId().equals(user.getId()))
-                .ifPresent(cartRepository::delete);
-
-        return "redirect:/cart/view";
+        CartItem item = findOwnedItem(itemId, user);
+        cartRepository.delete(item);
+        return toResponse(cartRepository.findByUser(user));
     }
 
     @PostMapping("/update")
-    public String updateQuantity(@RequestParam Long itemId,
-                                 @RequestParam int quantity,
-                                 Authentication authentication) {
+    public CartResponse updateQuantity(@RequestParam Long itemId,
+                                       @RequestParam int quantity,
+                                       Authentication authentication) {
+        validateQuantity(quantity);
         User user = getAuthenticatedUser(authentication);
-        if (user == null) {
-            return "redirect:/login";
-        }
-
-        Optional<CartItem> itemOpt = cartRepository.findById(itemId);
-        itemOpt.filter(item -> item.getUser() != null && item.getUser().getId().equals(user.getId()))
-                .ifPresent(item -> {
-                    item.setAmount(quantity);
-                    cartRepository.save(item);
-                });
-
-        return "redirect:/cart/view";
+        CartItem item = findOwnedItem(itemId, user);
+        item.setAmount(quantity);
+        cartRepository.save(item);
+        return toResponse(cartRepository.findByUser(user));
     }
 
     @PostMapping("/checkout")
-    public String checkout(Authentication authentication) {
+    public CartResponse checkout(Authentication authentication) {
         User user = getAuthenticatedUser(authentication);
-        if (user != null) {
-            List<CartItem> items = cartRepository.findByUser(user);
-            cartRepository.deleteAll(items);
+        cartRepository.deleteAll(cartRepository.findByUser(user));
+        return new CartResponse(List.of(), 0.0);
+    }
+
+    private User getAuthenticatedUser(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new UnauthorizedException("Authentication is required");
         }
-        return "redirect:/cart/view";
+        return userRepository.findByEmail(authentication.getName())
+                .orElseThrow(() -> new UnauthorizedException("Authenticated user was not found"));
+    }
+
+    private CartItem findOwnedItem(Long itemId, User user) {
+        CartItem item = cartRepository.findById(itemId)
+                .orElseThrow(() -> new ResourceNotFoundException("Cart item not found"));
+        if (item.getUser() == null || !item.getUser().getId().equals(user.getId())) {
+            throw new ResourceNotFoundException("Cart item not found");
+        }
+        return item;
+    }
+
+    private void validateQuantity(int quantity) {
+        if (quantity <= 0) {
+            throw new InvalidInputException("Quantity must be greater than zero");
+        }
+    }
+
+    private CartResponse toResponse(List<CartItem> items) {
+        List<CartItemDTO> itemDtos = items.stream()
+                .map(item -> {
+                    Product product = item.getProduct();
+                    if (product == null) {
+                        throw new IllegalStateException("Cart item has no product");
+                    }
+                    return new CartItemDTO(
+                            item.getId(),
+                            product.getId(),
+                            product.getName(),
+                            product.getDescription(),
+                            product.getPrice(),
+                            product.getImage(),
+                            product.getImageType(),
+                            item.getAmount(),
+                            product.getPrice() * item.getAmount()
+                    );
+                })
+                .toList();
+        double total = itemDtos.stream().mapToDouble(CartItemDTO::lineTotal).sum();
+        return new CartResponse(itemDtos, total);
     }
 }

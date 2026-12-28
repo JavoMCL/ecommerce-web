@@ -1,15 +1,17 @@
 package com.ecommerce.ecommerce_web.controller;
 
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 
-@Controller
+@RestController
 public class AdminController {
 
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/admin")
-    public String admin() {
-        return "admin"; 
+    public AdminResponse admin() {
+        return new AdminResponse("admin");
     }
+
+    public record AdminResponse(String area) {}
 }

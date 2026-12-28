@@ -8,6 +8,8 @@ import com.ecommerce.ecommerce_web.auth.repository.TokenRepository;
 import com.ecommerce.ecommerce_web.auth.user.Role;
 import com.ecommerce.ecommerce_web.auth.user.User;
 import com.ecommerce.ecommerce_web.auth.user.UserRepository;
+import com.ecommerce.ecommerce_web.exception.UnauthorizedException;
+import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -75,16 +77,28 @@ public class AuthService {
 
     public TokenResponse refreshToken(final String authHeader) {
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            throw new IllegalArgumentException("Token no válido");
+            throw new UnauthorizedException("A bearer refresh token is required");
         }
         final String refreshToken = authHeader.substring(7);
-        final String userEmail = jwtService.extractUsername(refreshToken);
-        if(userEmail == null){
-            throw new IllegalArgumentException("Token no válido");
+        final String userEmail;
+        try {
+            userEmail = jwtService.extractUsername(refreshToken);
+        } catch (JwtException | IllegalArgumentException exception) {
+            throw new UnauthorizedException("Invalid or expired refresh token");
         }
-        final User user = userRepository.findByEmail(userEmail).orElseThrow(() -> new UsernameNotFoundException(userEmail));
-        if(!jwtService.isTokenValid(refreshToken, user)){
-            throw new IllegalArgumentException("Token no válido");
+        if(userEmail == null){
+            throw new UnauthorizedException("Invalid or expired refresh token");
+        }
+        final User user = userRepository.findByEmail(userEmail)
+                .orElseThrow(() -> new UnauthorizedException("Invalid or expired refresh token"));
+        final boolean valid;
+        try {
+            valid = jwtService.isTokenValid(refreshToken, user);
+        } catch (JwtException | IllegalArgumentException exception) {
+            throw new UnauthorizedException("Invalid or expired refresh token");
+        }
+        if(!valid){
+            throw new UnauthorizedException("Invalid or expired refresh token");
         }
         final String accessToken = jwtService.generateToken(user);
         revokeAllUserTokens(user);

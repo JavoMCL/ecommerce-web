@@ -1,38 +1,28 @@
 package com.ecommerce.ecommerce_web.controller;
 
-import com.ecommerce.ecommerce_web.repository.CategoryRepository;
+import com.ecommerce.ecommerce_web.dto.ProductDTO;
 import com.ecommerce.ecommerce_web.service.ProductService;
-import com.ecommerce.ecommerce_web.model.Category;
-import com.ecommerce.ecommerce_web.model.Product;
-import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
+import com.ecommerce.ecommerce_web.exception.ResourceNotFoundException;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
 
-@Controller
+@RestController
 public class DetailController {
 
     private final ProductService productService;
-    private final CategoryRepository categoryRepository;
 
-    public DetailController(ProductService productoService, CategoryRepository categoriaRepo) {
+    public DetailController(ProductService productoService) {
         this.productService = productoService;
-        this.categoryRepository = categoriaRepo;
-    }
-
-    @ModelAttribute("categoriesNavbar")
-    public Iterable<Category> categoriesNavbar() {
-        return categoryRepository.findAll();
     }
 
     @GetMapping("/product/{id}")
-    public String showProductDetails(@PathVariable Long id, Model model) {
-        Product product = productService.get(id)
-                .orElseThrow(() -> new RuntimeException("Product not found"));
-
-        model.addAttribute("product", product);
-        return "productDetail";
+    public ProductDTO showProductDetails(@PathVariable Long id) {
+        ProductDTO product = productService.getProductById(id);
+        if (product == null) {
+            throw new ResourceNotFoundException("Product not found");
+        }
+        return product;
     }
 
 }
